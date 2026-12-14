@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DÚK Krušné hory – Živý dispečink</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --panel: #111827;
+    --card: #1f2937;
+    --border: #374151;
+    --duk: #16a34a;
+    --duk-light: #4ade80;
+    --led: #ffaa00;
+    --text: #f3f4f6;
+    --muted: #9ca3af;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+
+  /* Horní lišta */
+  header {
+    height: 56px; background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; padding: 0 20px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 16px; }
+  .badge-duk { background: var(--duk); color: #fff; padding: 4px 10px; border-radius: 6px; font-size: 13px; }
+  .status-bar { display: flex; align-items: center; gap: 16px; font-size: 13px; color: var(--muted); }
+  .dot-live { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; display: inline-block; margin-right: 6px; }
+  .dot-live.online { background: var(--duk-light); box-shadow: 0 0 8px var(--duk-light); }
+
+  /* Hlavní rozložení */
+  main { flex: 1; display: grid; grid-template-columns: 1fr 390px; overflow: hidden; }
+
+  /* Levá část: Radar / Schéma sítě */
+  #radar-wrap {
+    position: relative; overflow: hidden;
+    background-color: #090d14;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,0.03) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+  .radar-hint {
+    position: absolute; bottom: 14px; left: 16px; font-size: 12px; color: var(--muted);
+    background: rgba(17,24,39,0.85); padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+  }
+
+  /* Body na radaru */
+  .stop-pin {
+    position: absolute; transform: translate(-50%, -50%); cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; z-index: 5;
+  }
+  .stop-circle {
+    width: 14px; height: 14px; border-radius: 50%; background: #1e293b;
+    border: 3px solid var(--duk-light); transition: transform 0.15s;
+  }
+  .stop-pin:hover .stop-circle, .stop-pin.active .stop-circle {
+    transform: scale(1.35); background: var(--duk);
+  }
+  .stop-name {
+    margin-top: 4px; font-size: 11px; font-weight: 600; color: #cbd5e1;
+    background: rgba(11,15,23,0.85); padding: 2px 6px; border-radius: 4px; white-space: nowrap;
+  }
+
+  .bus-pin {
+    position: absolute; transform: translate(-50%, -50%); cursor: pointer;
+    z-index: 10; transition: left 0.8s linear, top 0.8s linear;
+  }
+  .bus-pill {
+    background: var(--duk); color: #fff; font-weight: 800; font-size: 12px;
+    padding: 4px 9px; border-radius: 999px; border: 2px solid #fff;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.6); white-space: nowrap;
+  }
+  .bus-pin.late .bus-pill { background: #dc2626; }
+  .bus-pin.active .bus-pill { outline: 3px solid var(--duk-light); }
+
+  /* Pravý informační panel */
+  aside {
+    background: var(--panel); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow-y: auto; padding: 18px; gap: 16px;
+  }
+  .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
+
+  /* ELP Tabule zastávky */
+  .elp-board { background: #070a0f; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .elp-head { background: var(--duk); padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; }
+  .elp-head h2 { font-size: 15px; font-weight: 800; }
+  .elp-zone { font-size: 11px; background: rgba(0,0,0,0.3); padding: 3px 8px; border-radius: 6px; }
+  .elp-row {
+    display: grid; grid-template-columns: 48px 1fr 64px; align-items: center;
+    padding: 10px 14px; border-bottom: 1px solid #161e2e; font-family: monospace; font-size: 14px;
+    color: var(--led);
+  }
+  .elp-row:last-child { border-bottom: none; }
+  .elp-time { text-align: right; font-weight: 700; }
+  .elp-time.now { color: var(--duk-light); }
+
+  /* Detail vozu + teploměr */
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+  .bus-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .line-box { background: var(--duk); font-weight: 900; font-size: 18px; padding: 6px 12px; border-radius: 8px; }
+  .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 10px; }
+  .meta-grid strong { color: var(--text); display: block; font-size: 13px; }
+
+  .thermometer { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; border-left: 2px solid var(--border); margin-left: 8px; padding-left: 14px; }
+  .t-stop { position: relative; font-size: 13px; color: var(--muted); }
+  .t-stop::before {
+    content: ""; position: absolute; left: -20px; top: 4px; width: 10px; height: 10px;
+    border-radius: 50%; background: var(--border);
+  }
+  .t-stop.passed { text-decoration: line-through; opacity: 0.5; }
+  .t-stop.current { color: var(--duk-light); font-weight: 700; }
+  .t-stop.current::before { background: var(--duk-light); box-shadow: 0 0 8px var(--duk-light); }
+
+  /* Seznam aktivních spojů */
+  .list-item {
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+  }
+  .list-item:hover { border-color: var(--duk-light); }
+  .empty-msg { font-size: 13px; color: var(--muted); text-align: center; padding: 20px 10px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="badge-duk">DÚK LIVE</span>
+    <span>Dispečink Krušné hory</span>
+  </div>
+  <div class="status-bar">
+    <span><span id="liveDot" class="dot-live"></span><span id="liveText">Čekám na server...</span></span>
+    <span id="serverClock">--:--</span>
+  </div>
+</header>
+
+<main>
+  <div id="radar-wrap">
+    <div id="radar-layer"></div>
+    <div class="radar-hint">Klikni na <b>zastávku</b> pro odjezdovou tabuli nebo na <b>autobus</b> pro detail spoje</div>
+  </div>
+
+  <aside>
+    <div id="detail-panel">
+      <div class="empty-msg">Vyber zastávku nebo autobus na radaru vlevo.</div>
+    </div>
+
+    <div class="section-title">Aktivní spoje na lince (<span id="busCount">0</span>)</div>
+    <div id="bus-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+  </aside>
+</main>
+
+<script>
+let liveData = { online: false, serverTime: "--:--", buses: [], stops: [] };
+let selectedType = null; // "stop" nebo "bus"
+let selectedId = null;
+
+// Automatický výpočet měřítka radaru podle rozmístění zastávek a autobusů
+function computeBounds(stops, buses) {
+  const xs = [], zs = [];
+  stops.forEach(s => { xs.push(s.x); zs.push(s.z); });
+  buses.forEach(b => { xs.push(b.x); zs.push(b.z); });
+
+  if (xs.length === 0) return { minX: -500, maxX: 500, minZ: -500, maxZ: 500 };
+
+  let minX = Math.min(...xs), maxX = Math.max(...xs);
+  let minZ = Math.min(...zs), maxZ = Math.max(...zs);
+  const padX = Math.max(80, (maxX - minX) * 0.18);
+  const padZ = Math.max(80, (maxZ - minZ) * 0.18);
+
+  return { minX: minX - padX, maxX: maxX + padX, minZ: minZ - padZ, maxZ: maxZ + padZ };
+}
+
+function toPercent(val, min, max) {
+  if (max === min) return 50;
+  return ((val - min) / (max - min)) * 100;
+}
+
+function formatDelay(sec) {
+  if (sec <= 30 && sec >= -20) return "Včas";
+  const min = Math.round(sec / 60);
+  return min > 0 ? `+${min} min zpoždění` : `${Math.abs(min)} min náskok`;
+}
+
+function renderRadar() {
+  const layer = document.getElementById('radar-layer');
+  const bounds = computeBounds(liveData.stops, liveData.buses);
+  let html = '';
+
+  // Vykreslení zastávek
+  liveData.stops.forEach(stop => {
+    const left = toPercent(stop.x, bounds.minX, bounds.maxX);
+    const top = toPercent(stop.z, bounds.minZ, bounds.maxZ);
+    const isSel = (selectedType === 'stop' && selectedId === stop.id) ? 'active' : '';
+    html += `
+      <div class="stop-pin ${isSel}" style="left:${left}%; top:${top}%;" onclick="selectStop('${stop.id}')">
+        <div class="stop-circle"></div>
+        <div class="stop-name">${stop.name}</div>
+      </div>`;
+  });
+
+  // Vykreslení autobusů
+  liveData.buses.forEach(bus => {
+    const left = toPercent(bus.x, bounds.minX, bounds.maxX);
+    const top = toPercent(bus.z, bounds.minZ, bounds.maxZ);
+    const isSel = (selectedType === 'bus' && selectedId === bus.id) ? 'active' : '';
+    const isLate = bus.delaySec > 60 ? 'late' : '';
+    html += `
+      <div class="bus-pin ${isSel} ${isLate}" style="left:${left}%; top:${top}%;" onclick="selectBus('${bus.id}')">
+        <div class="bus-pill">${bus.line} • #${bus.evc}</div>
+      </div>`;
+  });
+
+  layer.innerHTML = html;
+}
+
+function renderSidebar() {
+  document.getElementById('busCount').textContent = liveData.buses.length;
+
+  // Seznam aktivních autobusů dole
+  const listEl = document.getElementById('bus-list');
+  if (liveData.buses.length === 0) {
+    listEl.innerHTML = '<div class="empty-msg">Žádný autobus zatím nemá navolenou linku.</div>';
+  } else {
+    listEl.innerHTML = liveData.buses.map(b => `
+      <div class="list-item" onclick="selectBus('${b.id}')">
+        <div>
+          <strong style="color:#4ade80;">${b.line}</strong> ➔ ${b.dest}
+          <div style="font-size:11px; color:#9ca3af;">Vůz #${b.evc} (${b.model})</div>
+        </div>
+        <div style="font-size:12px; font-weight:700; color:${b.delaySec > 60 ? '#f87171' : '#4ade80'};">
+          ${formatDelay(b.delaySec)}
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // Horní detail vybrané zastávky nebo autobusu
+  const detailEl = document.getElementById('detail-panel');
+
+  if (selectedType === 'stop') {
+    const stop = liveData.stops.find(s => s.id === selectedId);
+    if (!stop) { selectedType = null; return; }
+
+    let rowsHtml = '';
+    if (!stop.departures || stop.departures.length === 0) {
+      rowsHtml = `<div class="elp-row"><span>---</span><span>ŽÁDNÉ SPOJE NA TRASE</span><span class="elp-time"></span></div>`;
+    } else {
+      rowsHtml = stop.departures.map(d => {
+        const isNow = d.etaSec <= 25;
+        const timeText = isNow ? "TEĎ" : `${Math.ceil(d.etaSec / 60)} min`;
+        return `
+          <div class="elp-row">
+            <strong>${d.line}</strong>
+            <span>${d.dest} <small style="color:#6b7280;">(#${d.evc})</small></span>
+            <span class="elp-time ${isNow ? 'now' : ''}">${timeText}</span>
+          </div>`;
+      }).join('');
+    }
+
+    detailEl.innerHTML = `
+      <div class="section-title" style="margin-bottom:8px;">Odjezdová tabule zastávky</div>
+      <div class="elp-board">
+        <div class="elp-head">
+          <h2>${stop.name}</h2>
+          <span class="elp-zone">Zóna ${stop.zone}</span>
+        </div>
+        ${rowsHtml}
+      </div>`;
+  } else if (selectedType === 'bus') {
+    const bus = liveData.buses.find(b => b.id === selectedId);
+    if (!bus) { selectedType = null; return; }
+
+    const stopsHtml = (bus.stops || []).map(st => `
+      <div class="t-stop ${st.state}">${st.name}</div>
+    `).join('');
+
+    detailEl.innerHTML = `
+      <div class="section-title" style="margin-bottom:8px;">Detail vozidla</div>
+      <div class="card">
+        <div class="bus-header">
+          <div class="line-box">${bus.line}</div>
+          <div>
+            <div style="font-weight:800; font-size:15px;">${bus.dest}</div>
+            <div style="font-size:12px; color:#9ca3af;">#${bus.evc} • ${bus.model}</div>
+          </div>
+        </div>
+        <div class="meta-grid">
+          <div>Řidič<strong>${bus.driver}</strong></div>
+          <div>Odchylka<strong>${formatDelay(bus.delaySec)}</strong></div>
+          <div>Příští zastávka<strong>${bus.nextStop}</strong></div>
+          <div>Rychlost<strong>${bus.speed} km/h</strong></div>
+        </div>
+        <div class="thermometer">${stopsHtml}</div>
+      </div>`;
+  }
+}
+
+function selectStop(id) {
+  selectedType = 'stop';
+  selectedId = id;
+  renderRadar();
+  renderSidebar();
+}
+
+function selectBus(id) {
+  selectedType = 'bus';
+  selectedId = id;
+  renderRadar();
+  renderSidebar();
+}
+
+async function fetchLive() {
+  try {
+    const res = await fetch('/api/live');
+    liveData = await res.json();
+
+    const dot = document.getElementById('liveDot');
+    const txt = document.getElementById('liveText');
+    dot.className = liveData.online ? 'dot-live online' : 'dot-live';
+    txt.textContent = liveData.online ? 'Server online' : 'Čekám na data z Robloxu';
+    document.getElementById('serverClock').textContent = liveData.serverTime;
+
+    renderRadar();
+    renderSidebar();
+  } catch (e) {
+    console.error('Chyba načítání /api/live:', e);
+  }
+}
+
+setInterval(fetchLive, 2000);
+fetchLive();
+</script>
+</body>
+</html>
